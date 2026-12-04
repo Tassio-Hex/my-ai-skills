@@ -113,6 +113,17 @@ If target IP allocation, topology, supported device configuration or service-add
 - For MASEP 4, distinguish `.rauc` platform images and RAUC state from Mender. Use `rauc status` only when available. The documented MASEP 3→4 migration requires the approved USB BOOT-key migration, not merely the normal system-installer key. Do not rename images or interchange update/commit procedures. [MASEP system installer](https://hexagon-mining.atlassian.net/wiki/spaces/TR/pages/51383111)
 - Validate x86/amd64/ARM architecture, hardware model, installer/schema, application placement and approved dependency set. A `.sqfs` filename, shared package extension or compatibility example is not enough to prove support.
 
+### Field-proven checks (read before debugging)
+
+[Field lessons](./references/field-lessons.md) contains concrete commands, log locations, symptom→cause patterns and anti-patterns from real server/Core incidents. Treat them as checks, not site facts. The most important rules:
+
+- **Triage in layers:** VPN status file → tunnel packets → the device's requests in nginx `access.log` → which customer DB receives its data. A new `web/login` every ~30–40 s means the onboard GVOS is crash-looping; inspect the Core, not the network.
+- **TLS failure with a correct profile usually means the device clock.** Check `date`/RTC on the Core. An NTP source reachable only through the VPN is a bootstrap deadlock, and a server ntpd at stratum 16 serves no usable time.
+- **Trace GVOS's database through its generator:** init script `GV_DATABASE` → `run/<server>.conf` (regenerated on start). A "Permission denied" there silently keeps a stale file. Compare JAMS, GVOS, MDM and live `pg_stat_activity` before trusting any one file. In `table_map`, `a=b` means real table `a`, GVOS name `b`.
+- **The onboard `gvos.db` survives reinstall.** When a device moves to another customer database, use the documented `replicator reload` (after checking `uploads` and backing up `gvos.db*`), not a watchdog increase, a single-file delete or a reinstall.
+- **Map every supervisor before any stop/start.** JAMSCluster, systemd units, gateway scripts and VPN drop-ins may each manage GVOS, the floating endpoint IP or the VPN.
+- **Get the Core's versions from the Core** (`/opt/Jigsaw/Versions/JAMS`, `Info-gnustep.plist`), not from server-side `devices.software_version`.
+
 ## Workflow
 
 1. **Discover the target through Copilot's configured terminal/file access.** Verify execution identity and gather the environment profile. Start with bounded read-only checks: hostname, OS/architecture, time, uptime, disk/inodes, memory/load, failed services, interfaces/routes and listeners. Use available equivalents rather than installing utilities as a diagnostic shortcut. Keep output private and redact secrets. Reconcile current networking at every operation; do not assume a previously observed endpoint, interface name or address remains valid.
