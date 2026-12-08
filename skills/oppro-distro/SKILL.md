@@ -167,7 +167,7 @@ The docs only cover the WebGL fix and the logs location. The rest of this list i
    - On VirtualBox, enable 3D acceleration and set video memory to at least half of the maximum.
 7. `dt666` doesn't resolve, or `localhost:3000` shows Grafana: use the target hostname and check docker-hoster (see "Name resolution").
 8. Stale GVOS or JAMS packages: `src/run cleanup --purge` (confirm first) or override with `-o GVOS_PACKAGE=… JAMS_PACKAGE=…`.
-9. Faults inside OP Pro, GVOS, JAMS or MASEP themselves (beyond the Distro setup): also load the `configure-troubleshoot-oppro` skill from the same repository, and use both together.
+9. Faults inside OP Pro, GVOS, JAMS or MASEP themselves (beyond the Distro setup): also load the `oppro-server-ops` skill from the same repository, and use both together.
 
 ## Host preparation
 

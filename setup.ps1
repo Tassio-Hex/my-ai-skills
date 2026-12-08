@@ -62,6 +62,18 @@ if (Test-Path (Join-Path $RepoRoot '.git')) {
 if (-not (Test-Path $SkillsDir)) { New-Item -ItemType Directory -Path $SkillsDir -Force | Out-Null }
 
 $skillsSource = Join-Path $RepoRoot 'skills'
+
+# Remove stale links: junctions that point into this repository's skills/ folder
+# but whose target no longer exists (skill renamed or deleted). Only the link is
+# removed, never the target.
+foreach ($stale in Get-ChildItem $SkillsDir -Force -Directory | Where-Object { $_.LinkType -eq 'Junction' }) {
+    $target = @($stale.Target)[0]
+    if ($target -and $target.StartsWith($skillsSource, [StringComparison]::OrdinalIgnoreCase) -and -not (Test-Path $target)) {
+        [System.IO.Directory]::Delete($stale.FullName)
+        Write-Host "removed  $($stale.Name) (stale link to $target)"
+    }
+}
+
 $linked = 0
 foreach ($skill in Get-ChildItem $skillsSource -Directory) {
     if (-not (Test-Path (Join-Path $skill.FullName 'SKILL.md'))) { continue }

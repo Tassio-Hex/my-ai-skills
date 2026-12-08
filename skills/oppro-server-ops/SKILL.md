@@ -1,5 +1,5 @@
 ---
-name: configure-troubleshoot-oppro
+name: oppro-server-ops
 description: Configures and troubleshoots OP Pro servers and field devices. Use for fresh installations, VM adaptations, network/IP changes, JAMS/GVOS faults, or MASEP 2.26, 3.x and 4.x connectivity.
 ---
 
