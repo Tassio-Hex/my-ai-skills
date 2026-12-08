@@ -7,6 +7,7 @@ Personal agent skills packaged as an [Agent Plugins 1.0](https://agent-plugins.o
 | Skill | Purpose |
 | --- | --- |
 | [`configure-troubleshoot-oppro`](skills/configure-troubleshoot-oppro/SKILL.md) | Configure and troubleshoot OP Pro / Jigsaw servers and field devices (JAMS, GVOS, network moves, MASEP 2.26/3.x/4.x). |
+| [`oppro-distro`](skills/oppro-distro/SKILL.md) | Set up, run, configure and debug OpPro Distro, the Docker-based local OP Pro stack with Emoo/MASEP virtual targets (`src/run`, `launcher.env`/`distro.env`, host preparation). |
 
 ## Install in VS Code
 

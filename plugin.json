@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "my-ai-skills",
-  "description": "Personal agent skills for OP Pro / Jigsaw server and equipment work.",
-  "version": "0.2.0",
+  "description": "Personal agent skills for OP Pro / Jigsaw server and equipment work, and the OpPro Distro Docker test stack.",
+  "version": "0.3.0",
   "author": { "name": "Tassio-Hex" },
   "repository": "https://github.com/Tassio-Hex/my-ai-skills"
 }
