@@ -1,6 +1,6 @@
 ---
 name: oppro-distro
-description: Set up, run, configure and debug OpPro Distro, the Docker-based local OP Pro stack (OpPro server running GVOS and JAMS, MCT datastore, Mineops, Emoo/MASEP virtual targets such as DT666, Shell App). Use for src/run init/up/down/cleanup/info, launcher.env or distro.env settings, SETUP_ROOT, image or sqfs overrides, precooked GVOS/JAMS packages, external IPvLAN network to physical trucks, Grafana/Prometheus observability, Shell App or WebGL problems, and preparing WSL2, VirtualBox or native Ubuntu hosts with Docker and JFrog secrets.
+description: Set up, run, configure and debug OpPro Distro, the Docker-based local OP Pro stack (OpPro server running GVOS and JAMS, MCT datastore, Mineops, Emoo/MASEP virtual targets such as DT666, Shell App). Use for src/run init/up/down/cleanup/info, launcher.env or distro.env settings, SETUP_ROOT, image or sqfs overrides, precooked GVOS/JAMS packages, external IPvLAN network to physical trucks, Grafana/Prometheus observability, Shell App or WebGL problems, and preparing WSL2, VirtualBox or native Ubuntu hosts with Docker and JFrog secrets. Also covers field-proven fixes: host user UID 1000 and Emoo permission errors, WSL idle shutdown, Windows access to ports and virtual targets, and gvos 401 "unable to reach gvos" from the trusted subnet.
 ---
 
 # OpPro Distro
@@ -54,7 +54,7 @@ Name resolution: the Shell App is at the **virtual target's hostname** (`dt666:3
 | `up` | Start the solution. With `--dry-run` it only pulls images |
 | `down` | Stop the solution |
 | `cleanup` | Delete the contents of config, data and logs. `--purge` also removes cache artifacts |
-| `info` | Show OpPro Distro paths. Run this first when debugging |
+| `info` | Show OpPro Distro paths. Run this first when debugging. Absent in at least one feature branch (usage then lists only init, cleanup, up, down), so check `src/run --help` |
 | `help` / `--help` | Help. `src/run help` lists the overridable variable names |
 | `-o, --override VAR=value ...` | Runtime override of images, installers or packages (several allowed) |
 | `--root ROOT` | Setup root (absolute path) |
@@ -62,6 +62,8 @@ Name resolution: the Shell App is at the **virtual target's hostname** (`dt666:3
 | `-f, --force` | Skip confirmations (valid with every operation) |
 
 `cleanup` (especially with `--purge --force`) deletes the user's setup data. Confirm with the user before running it.
+
+`init` also runs a forced cleanup first: it wipes `config`, `data` and `logs` under the setup root (including the database) and recreates them from the template. Without `-f` it asks for confirmation when the root is not empty. `-f` only skips that question, so do not add it for convenience, and let the user run `init` themselves when data may matter.
 
 ## Setup root
 
@@ -168,6 +170,56 @@ The docs only cover the WebGL fix and the logs location. The rest of this list i
 7. `dt666` doesn't resolve, or `localhost:3000` shows Grafana: use the target hostname and check docker-hoster (see "Name resolution").
 8. Stale GVOS or JAMS packages: `src/run cleanup --purge` (confirm first) or override with `-o GVOS_PACKAGE=… JAMS_PACKAGE=…`.
 9. Faults inside OP Pro, GVOS, JAMS or MASEP themselves (beyond the Distro setup): also load the `oppro-server-ops` skill from the same repository, and use both together.
+10. No virtual target containers, or the Shell App never appears: see "Field lessons" (UID 1000, Emoo logs, WSL idle shutdown, gvos 401).
+
+## Field lessons (WSL2 setups, Dec 2026)
+
+Verified on a real WSL2 host unless marked as inference. The repo also has a `.devcontainer/` folder, which the docs snapshot above does not mention.
+
+**Host user must be UID/GID 1000**
+- `src/run` hardcodes `DEFAULT_CONTAINER_UID_GID="1000:1000"`. `init` chowns config, data and logs to it, and the containers (Emoo included) run as UID 1000.
+- Emoo bind-mounts the host's `~/.docker/config.json` (mode 600) and `~/.netrc`. If the host user is not UID 1000, Emoo cannot read the file. `logs/emoo/server/emoo-setup.log` then shows `UnauthorizedAccessException ... /home/hexagon/.docker/config.json`, and no target container (label `farm-id`) is ever created.
+- This happens when a custom rootfs already has another user at UID 1000 (for example `ubuntu`), which pushes `hexagon` to 1002. A clean official Ubuntu image avoids it. Check with `id hexagon`.
+- Fix used on an existing distro (back up `/etc/passwd`, `group`, `shadow` and `gshadow` first):
+  1. `src/run down`, then `wsl --terminate <distro>` so no user processes remain.
+  2. As root (`wsl -d <distro> -u root`): `groupmod -g 1100 <group-holding-1000>`, `usermod -u 1100 <old-user>`, `groupmod -g 1000 hexagon`, `usermod -u 1000 hexagon`.
+  3. `find /home/hexagon -xdev -gid <old-gid> -exec chgrp -h 1000 {} +` and `chown -R 1000:1000 /var/cache/oppro-distro`.
+  4. Restart the distro and run `src/run up`. Files in the setup root already owned by 1000 become `hexagon`'s automatically.
+- Narrower workaround, not the documented layout: `setfacl -m u:1000:r ~/.docker/config.json`.
+
+**WSL stops idle distros**
+- WSL shuts a distro down when no `wsl` session is attached, even with containers running. Containers get SIGTERM then are killed, and the daemon restarts on the next call. Symptoms: ports answer only while a command is running, `docker ps` hangs right after a restart, Emoo restarts its large image download every time.
+- Evidence: `journalctl -u docker` shows repeated "Starting up" with different dockerd PIDs.
+- Workaround that changes no config: keep a session open, for example `wsl -d <distro> -- sleep infinity` in the background. An open Chrome window also holds one. A permanent option is an idle-timeout setting in `%USERPROFILE%\.wslconfig`, which was not tested here.
+
+**Reaching things from Windows (`networkingMode=mirrored`)**
+- Published ports (Mineops 6080, automated-testing 6081, JAMS 1110-1111) are reachable at `http://127.0.0.1:<port>`. `localhost` can fail from Windows because it resolves to `::1` first and Docker publishes IPv4 only.
+- Virtual targets (DT666 and others) publish no ports. They exist only on the Docker bridge (172.x), and their hostnames come from docker-hoster in the distro's `/etc/hosts`, so Windows cannot reach them.
+- Open the Shell App with a browser inside the distro through WSLg (`DISPLAY=:0`). Install Chrome with the commands above, then `wsl -d <distro> -u hexagon -- google-chrome --ignore-gpu-blocklist --enable-webgl-draft-extensions http://dt666:3000`. A small proxy container publishing `dt666:3000` to the host is a possible alternative that was not tried.
+
+**Emoo creates the virtual targets**
+- Targets are not compose services. `emoo-production` runs `emoo setup` for each farm under `$SETUP_ROOT/config/emoo/<farm>/emoo-farm.json`. In the default template: `primary` has DT666 and DT637, `secondary` has TRK001, `jspanel` has ES025.
+- Containers are named `oppro-distro_<farm>-<TARGET>` with the label `farm-id`. `src/run down` removes leftovers attached to the network.
+- The first run pulls the target image from JFrog (a layer of about 478 MB took roughly 20 minutes here) and extracts the sqfs installers. Follow `$SETUP_ROOT/logs/emoo/server/emoo-setup.log`. Targets appear only after this finishes.
+- Starting the distro also brings its existing containers back up.
+
+**init, up and the database**
+- The default template's `init.sh` downloads `mct-datastore_5_0.tar.gz` from `minop-oppro-generic-archive/database/test_setup_5_0/mct-datastore/` and extracts it into `data/mct-datastore`, only when that folder is empty. The database is `jmineops_bvc`, set in `config/oppro/gvos-server.conf` and `jams-server.conf`. No separate dump is needed. `src/db/loaddb` is only for loading your own dump.
+- With `ENABLE_OPPRO_PRECOOKED=true`, `src/run up --dry-run` builds the server image locally, then `docker compose pull` fails for every service with "pull access denied for oppro_server_<hash>". The message suggests a login problem but is not one, because that image only exists locally. Plain `up` works.
+- When `up` is piped through `tail`, the reported exit code is `tail`'s.
+- Versions differ per branch. One feature branch pointed `distro.env` at OpPro 5.2 installers (GVOS 8.0-13, JAMS 5.2.x) and Emoo 0.11.1 while still using the 4.0 server image, so read `src/distro.env` of the checked-out branch before assuming the 4.0 stack.
+
+**Shell App says it cannot reach gvos (targets get 401)**
+- Symptoms: the target's `/data/oas/logs/gvos.log` shows `device <TARGET> does not exist in gvos`, and the `gvserver` nginx log (`/var/log/nginx/access.log`) repeats `GET /gvos/web/login 401` from the target IPs. Network reachability is fine.
+- Cause found: the test database has a row in `configurations` (component `web`, property `trusted`, id 2871 in this fixture) with `mobile=localhost,mobile=172.21.0.1/24`. GvWeb trusts only that network. Docker had created `oppro-distro_network` as `172.18.0.0/16`, so the targets were rejected. `mobile` is an internal GVOS identity, not a database user. The repo's compose gives the internal network no fixed subnet (only the external IPvLAN has `ipam`). That the maintainers intended any particular fix is unknown.
+- Find it: `docker exec -e PGPASSWORD=jigsaw mct-datastore-production pg_dump -h localhost -U developer -a jmineops_bvc | grep trusted`.
+- Fix applied: `UPDATE configurations SET value='mobile=localhost,mobile=<gateway>/<prefix>' WHERE id=2871 AND property='trusted'` through `psql -h localhost -U developer -d jmineops_bvc` in `mct-datastore-production`, then `docker restart gvserver`. Get the subnet with `docker network inspect oppro-distro_network`. Afterwards nginx showed `replicator/connect|uploads|downloads|synchronize` returning 200.
+- Caveats: `init` restores the original database, so the fix must be repeated. A recreated network may get another subnet. After the change the server log shows `trusted=mobile=localhost` only, which is unexplained. Pinning the subnet through Docker `default-address-pools` or the compose file was not tried.
+
+**Handy places**
+- `gvserver`: `/opt/oas/logs/gvserver.log`, `/opt/oas/run/gvserver.conf`, nginx logs in `/var/log/nginx`.
+- Target: `/data/oas/logs/gvos.log`, `/opt/onboard-shell-app/logs/bff.log`. Check `gvos.service`, `jams.service` and `shell-app-bff.service` with `docker exec <target> systemctl status ...`.
+- Run `wsl` commands that use Linux paths from PowerShell. Git Bash rewrites `/mnt/c/...` to `C:/Program Files/Git/...`. Put multi-line commands in a script file, because `hexagon` may need a password for `sudo` and `wsl -u root` avoids that.
 
 ## Host preparation
 
@@ -180,6 +232,9 @@ Choose WSL2, a VirtualBox VM or native Ubuntu. Every path finishes with **Docker
 - `wsl.exe --update`
 - `wsl --set-default-version 2`
 - `wsl --install -d Ubuntu-24.04`. The docs use the username `hexagon` and password `hexagon`.
+  - To choose the name and disk location (WSL 2.4.4+, tested on 2.6.1): `wsl --install -d Ubuntu-24.04 --name <name> --location <dir> --no-launch`. Keep names free of dots (use `distro40`, not `distro4.0`).
+  - Create `hexagon` as the first normal user so its UID/GID is **1000**. See "Field lessons" below for why this is required.
+  - A PowerShell function (not an alias) in `$PROFILE` can open the distro, for example `function distro40 { wsl -d distro40 @args }`. PowerShell reads names such as `4` or `40d` as numbers and never tab-completes them, so the name must start with a letter.
 - Open it with `wsl -d Ubuntu` (or `-d Ubuntu-24.04`).
 - Add this to `/etc/wsl.conf`:
   ```ini
