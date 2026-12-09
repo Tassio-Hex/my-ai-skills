@@ -1,6 +1,6 @@
 ---
 name: oppro-distro
-description: Set up, run, configure and debug OpPro Distro, the Docker-based local OP Pro stack (OpPro server running GVOS and JAMS, MCT datastore, Mineops, Emoo/MASEP virtual targets such as DT666, Shell App). Use for src/run init/up/down/cleanup/info, launcher.env or distro.env settings, SETUP_ROOT, image or sqfs overrides, precooked GVOS/JAMS packages, external IPvLAN network to physical trucks, Grafana/Prometheus observability, Shell App or WebGL problems, and preparing WSL2, VirtualBox or native Ubuntu hosts with Docker and JFrog secrets. Also covers field-proven fixes: host user UID 1000 and Emoo permission errors, WSL idle shutdown, Windows access to ports and virtual targets, and gvos 401 "unable to reach gvos" from the trusted subnet.
+description: Set up, run, configure and debug OpPro Distro, the Docker-based local OP Pro stack (OpPro server running GVOS and JAMS, MCT datastore, Mineops, Emoo/MASEP virtual targets such as DT666, Shell App). Use for src/run init/up/down/cleanup/info, launcher.env or distro.env settings, SETUP_ROOT, image or sqfs overrides, precooked GVOS/JAMS packages, external IPvLAN network to physical trucks, Grafana/Prometheus observability, Shell App or WebGL problems, and preparing WSL2, VirtualBox or native Ubuntu hosts with Docker and JFrog secrets. Also covers field-proven fixes: host user UID 1000 and Emoo permission errors, WSL idle shutdown, Windows access to ports and virtual targets, and gvos 401 "unable to reach gvos" from the trusted subnet. Also covers connecting a real physical device (Core/DT) to the Distro, including why IPvLAN fails on WSL2 mirrored networking, the port-forwarder workaround, a no-VPN hmcmd.conf, and resetting a device's stale local gvos.db when GVOS restarts in a loop.
 ---
 
 # OpPro Distro
@@ -139,6 +139,10 @@ EXTERNAL_NETWORK_IP_RANGE=
   - The IP addresses must be unused, inside the subnet, and different from the host's own `src` IP (for example 172.20.28.69).
 - Set `ENABLE_EXTERNAL_NETWORK=true`.
 - **Doc conflict:** the how-to page names one variable `EXTERNAL_NETWORK_IP_ADDRESS` ("for the MMS container"). The actual `launcher.env` template instead has `GVOS_EXTERNAL_IP_ADDRESS`, `JAMS_EXTERNAL_IP_ADDRESS` and `EXTERNAL_NETWORK_IP_RANGE`. Follow the variables present in the user's own `launcher.env`.
+- **WSL2 `networkingMode=mirrored`: this does not work for LAN devices.** The container IPs never become visible on the LAN (the device's ARP stays `INCOMPLETE`). See "Connecting a real device" in the field lessons for what to do instead. A VM with a real bridged adapter (the docs' eth2 layout) is the case this feature was designed for, but that was not tested here.
+- **Pool size.** Emoo also attaches every virtual target (DT666, DT637, TRK001, ES025) and `automated-testing` to the external network, and they take addresses from `EXTERNAL_NETWORK_IP_RANGE` (it defaults to the whole subnet). Static `GVOS_`/`JAMS_EXTERNAL_IP_ADDRESS` need not be inside the range. Keep the range to a small block of unused addresses that still holds at least 6 usable ones (a `/29`), because a `/31` left no usable address and `automated-testing` failed with "no available IPv4 addresses". Use `ping` and `arp -a` from Windows to confirm the block is unused.
+- **Changing the range:** `src/run down` does not remove `oppro-distro_external_network` while the virtual targets are still attached. Remove the targets first (`docker rm -f oppro-distro_<farm>-<TARGET>`, Emoo recreates them on `up`), then `docker network rm oppro-distro_external_network`.
+- The Windows host and the distro itself cannot reach IPvLAN addresses (a normal IPvLAN limit). Only other machines on the LAN can, and containers on the same parent.
 
 ## Services and ports
 
@@ -215,6 +219,66 @@ Verified on a real WSL2 host unless marked as inference. The repo also has a `.d
 - Find it: `docker exec -e PGPASSWORD=jigsaw mct-datastore-production pg_dump -h localhost -U developer -a jmineops_bvc | grep trusted`.
 - Fix applied: `UPDATE configurations SET value='mobile=localhost,mobile=<gateway>/<prefix>' WHERE id=2871 AND property='trusted'` through `psql -h localhost -U developer -d jmineops_bvc` in `mct-datastore-production`, then `docker restart gvserver`. Get the subnet with `docker network inspect oppro-distro_network`. Afterwards nginx showed `replicator/connect|uploads|downloads|synchronize` returning 200.
 - Caveats: `init` restores the original database, so the fix must be repeated. A recreated network may get another subnet. After the change the server log shows `trusted=mobile=localhost` only, which is unexplained. Pinning the subnet through Docker `default-address-pools` or the compose file was not tried.
+
+**Connecting a real device (Core/DT) to the Distro, no VPN (WSL2 mirrored)**
+
+Verified end to end with one MASEP 3.6.10 Core (app-gvos 8.0-13). The device joined the host's LAN over Wi-Fi and synced with the Distro server. Treat the details as a worked example, not as the only way.
+
+1. **Do not rely on IPvLAN here.** On WSL2 mirrored networking the device could ping the router and the Windows host but not the container addresses (ARP `INCOMPLETE`). Serve the ports on the **Windows host IP** instead.
+2. **Forward the ports from the distro.** Only these three are needed. In the stack, `gvserver` listens on `0.0.0.0:80` (nginx, `/gvos`), while its 4640, 5001 and 4680 listen only on the external IP. `jamshost` listens on `0.0.0.0:1110` and `0.0.0.0:1111`. A tiny asyncio forwarder as a systemd service worked and does not touch the iptables rules that Docker manages. No `socat` was installed, and no Windows firewall rule was needed here (verify from the device: `timeout 4 bash -c 'echo > /dev/tcp/<windows-ip>/80'`).
+   - `/usr/local/sbin/oppro-forward.py` (listens on 80, 1110, 1111, resolves the container IPs on `oppro-distro_network` every 10 s so a stack recreate is harmless, and logs every OPEN/CLOSE with byte counts to the journal):
+     ```python
+     import asyncio, subprocess, time
+     NET = "oppro-distro_network"
+     MAP = {80: "gvserver", 1110: "jamshost", 1111: "jamshost"}
+     _cache = {}
+     def ip_of(name):
+         ts, ip = _cache.get(name, (0, None))
+         if ip and time.time() - ts < 10: return ip
+         out = subprocess.run(["docker","inspect","-f","{{(index .NetworkSettings.Networks \"%s\").IPAddress}}" % NET, name],
+                              capture_output=True, text=True).stdout.strip()
+         if out: _cache[name] = (time.time(), out); return out
+         return ip
+     async def pipe(r, w, tag, stats):
+         try:
+             while True:
+                 b = await r.read(65536)
+                 if not b: break
+                 stats[tag] = stats.get(tag, 0) + len(b); w.write(b); await w.drain()
+         except Exception as e: stats["err_" + tag] = repr(e)
+         finally:
+             try: w.close()
+             except Exception: pass
+     def handler(port, name):
+         async def h(cr, cw):
+             peer = cw.get_extra_info("peername"); t0 = time.time()
+             ip = await asyncio.get_event_loop().run_in_executor(None, ip_of, name)
+             if not ip: print(f"OPEN {peer} {name}:{port} no-ip", flush=True); cw.close(); return
+             try: ur, uw = await asyncio.wait_for(asyncio.open_connection(ip, port), 5)
+             except Exception as e: print(f"OPEN {peer} {ip}:{port} CONNECT-FAIL {e!r}", flush=True); cw.close(); return
+             print(f"OPEN {peer} -> {ip}:{port}", flush=True); stats = {}
+             await asyncio.gather(pipe(cr, uw, "c2s", stats), pipe(ur, cw, "s2c", stats))
+             print(f"CLOSE {peer} -> {ip}:{port} after {time.time()-t0:.1f}s {stats}", flush=True)
+         return h
+     async def main():
+         srv = [await asyncio.start_server(handler(p, n), "0.0.0.0", p) for p, n in MAP.items()]
+         await asyncio.gather(*(s.serve_forever() for s in srv))
+     asyncio.run(main())
+     ```
+   - `/etc/systemd/system/oppro-forward.service`: `After=docker.service`, `ExecStart=/usr/bin/python3 /usr/local/sbin/oppro-forward.py`, `Restart=always`, `WantedBy=multi-user.target`. Then `systemctl daemon-reload && systemctl enable --now oppro-forward`. Check with `journalctl -u oppro-forward`.
+   - Ports 80, 1110 and 1111 must be free on both WSL and Windows (`ss -ltn` in the distro; a refused connection to `<windows-ip>:80` from another machine means Windows has nothing there). The distro still has to stay alive (see "WSL stops idle distros"), or the forwarder dies with it.
+   - Side effect: the server sees the device as the Docker gateway (`172.18.0.1`), which the `trusted` subnet fix above already covers. Do not look for the device IP in nginx.
+3. **hmcmd.conf without VPN** (MASEP 3.x/5.x format; keep the device's own file format, here LF only and no BOM, because a reserialized copy with BOM and CRLF was rejected by the device):
+   - `appserver`, `app_manager_server`, and the `hosts` entries `gvserver`, `jamshost` and `jamssql` all point to the Windows host IP. The device resolves **names**, not one IP: `http://gvserver/gvos` (GVOS), `rsync://jamshost/releases` and `jamssql://jamssql:1111/jmineops` (JAMS). Without the `hosts` entries, the legacy mapping sends all three names to `appserver`.
+   - **Keep `ip_address` with the device's own LAN address.** The Confluence parameter page says it is only used by the `wifi_mesh` role, but the installed `/etc/hmcmd.sh` then has `IP_ADDRESS=""` and `/etc/hosts.d/001-hmcmd-hosts` contains only the line "MACHINE or IP_ADDRESS is empty. Is /etc/hmcmd.sh created and filled?", so none of the `hosts` map is applied. Removing it was a mistake.
+   - Remove the `vpn_client` component, the `ovpn-*` host and the top-level `vpn_*` fields of an older VPN setup. A fixed Wi-Fi address needs `wl_ipaddr`, `wl_netmask` and `wl_gateway` all set. `ntpserver` must be a time source the device can reach (not verified on this setup: the device's `chronyc tracking` showed reference 0).
+   - Verify on the device after installing: `getent hosts gvserver jamshost jamssql`, `cat /etc/hosts.d/001-hmcmd-hosts`, `grep -E '^(IP_ADDRESS|SQLHOST|APP_MANAGER_SERVER)=' /etc/hmcmd.sh`. Do not print `/etc/hmcmd.sh` or `hmcmd.conf` unfiltered: they contain the Wi-Fi key (`WL_WPAPSK`, `wl_key`).
+4. **If the device's GVOS restarts every ~40 s and the UI stays loading.** Log pattern in the device's `/data/oas/logs/gvos.log`: `error 'SQL logic error' in: update devices as r set ... name='APP-MDM-CLIENT'` (device id 819), then `Error forcing JAMS to load schema for table devices: timeout`, then `gvos: exited with status 137`. The device JAMS then logs `request timeout` and `SQL socket is disconnected`. Those JAMS errors come from the device's own GVOS: `sqlhost` is `127.0.0.1` on the Core, so the server's JAMS ports 1110/1111 see no device connection at all.
+   - Cause: a `/data/oas/db/gvos.db` (about 16 MB) left from an earlier server. A virtual target and a clean device show 0 such errors. Not proven beyond that the reset fixed it.
+   - Fix used (needs `sudo`, which the `hexagon` user had without a password on this device): `sudo systemctl stop jams.service gvos.service`, copy `gvos.db`, `gvos.db-wal`, `gvos.db-shm` to `/data/oas/db-backup-<date>` and compare the SHA-256, remove the three files from `/data/oas/db/`, then `sudo systemctl start gvos.service jams.service`. Afterwards: 1 GVOS start, 0 SQL errors, `replicator/synchronize` from the device every 5 s in the server nginx log, and the device DB filled back to about 13 MB. Undo by stopping both services and copying the three files back.
+5. **Device-side map.** A Core has two parts: the Core (the `slave` apps `app-oppro` and `app-gvos`, JAMS and GVOS, `/opt/Jigsaw` and `/opt/oas`) and the Display (`master`, the Shell App and OSA plugins, no `/opt/Jigsaw`). If `/opt/Jigsaw` is missing, you are on the Display (the Core is `192.168.200.45` from there). `/opt/Jigsaw/Services/jams` on the Core is only a launcher script: it rewrites `/tmp/config.jams` (`[host <name>]` plus the `[replicator remote=jamssql://jamssql:1111/jmineops; local=sqlite...]` line) on every start, so edits to `/tmp/config.jams` do not persist. The server's `jamshost` has no such file; its config is `/opt/Jigsaw/Services/config.jams` (owned by root, regenerated by `up`).
+6. **Working with the device over SSH from Windows.** Use a dedicated key (`ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_<core> -N ""`) and have the operator append the public key to the device's `~/.ssh/authorized_keys`; do not try passwords. Remove that line afterwards. Piping a script from PowerShell 5.1 to `ssh ... 'bash -s'` prepends a UTF-8 BOM (put a harmless `:` line first) and CRLF (strip `` `r``). Do not use `tr -d "\r"` in the remote command: the remote shell passes `r`, which deletes every letter `r`. Use `-o BatchMode=yes -o IdentitiesOnly=yes -i <key>`.
+7. **Not covered / not verified:** device software update through `rsync://jamshost/releases` (nothing listens on 873 in the Distro), a protosimulator for JAMS (no bundle or file with that name exists in the 4.0.000-105 JAMS release or on the device; installed protocol bundles are `JProtoHub`, `JProtoOMS`, `JProtoPSWD`), and whether the UI finished loading (the user reported it working).
 
 **Handy places**
 - `gvserver`: `/opt/oas/logs/gvserver.log`, `/opt/oas/run/gvserver.conf`, nginx logs in `/var/log/nginx`.
