@@ -113,6 +113,16 @@ If target IP allocation, topology, supported device configuration or service-add
 - For MASEP 4, distinguish `.rauc` platform images and RAUC state from Mender. Use `rauc status` only when available. The documented MASEP 3→4 migration requires the approved USB BOOT-key migration, not merely the normal system-installer key. Do not rename images or interchange update/commit procedures. [MASEP system installer](https://hexagon-mining.atlassian.net/wiki/spaces/TR/pages/51383111)
 - Validate x86/amd64/ARM architecture, hardware model, installer/schema, application placement and approved dependency set. A `.sqfs` filename, shared package extension or compatibility example is not enough to prove support.
 
+### OP Pro 4.0 Core + Display devices and hmcmd (read before building or installing one)
+
+[Core/Display hmcmd guide](./references/op-pro-4-core-display-hmcmd.md) explains what each hmcmd field means and where its value must come from (the current server, network and VPN), the roles and their side effects, the USB stick layout, the install/test routine and a list of mistakes already made. Rules that always apply:
+
+- **Derive, never copy.** Every hmcmd value must be traceable to this site's server, network or VPN. A reference hmcmd gives the shape only.
+- **Standard Core + Display: the Display is master, the Core is a slave.** Confirm the intended topology with the operator before building.
+- **Follow the guide; do not invent fixes.** If a step fails, change one thing, test, and stop to decide with the operator.
+- **Read the role scripts** (`bash_scripts/roles/<role>` on the Display) before choosing values; every component needs `hwtype` and `role`.
+- **Say "verified" only for what a command or log showed.** Confirm which host you are on, and wait out the Core's boot (about 5 minutes) before judging.
+
 ### Field-proven checks (read before debugging)
 
 [Field lessons](./references/field-lessons.md) contains concrete commands, log locations, symptom→cause patterns and anti-patterns from real server/Core incidents. Treat them as checks, not site facts. The most important rules:
