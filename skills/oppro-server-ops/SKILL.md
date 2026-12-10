@@ -118,7 +118,7 @@ If target IP allocation, topology, supported device configuration or service-add
 [Core/Display hmcmd guide](./references/op-pro-4-core-display-hmcmd.md) explains what each hmcmd field means and where its value must come from (the current server, network and VPN), the roles and their side effects, the USB stick layout, the install/test routine and a list of mistakes already made. Rules that always apply:
 
 - **Derive, never copy.** Every hmcmd value must be traceable to this site's server, network or VPN. A reference hmcmd gives the shape only.
-- **Standard Core + Display: the Display is master, the Core is a slave.** Confirm the intended topology with the operator before building.
+- **Ask which VPN (legacy or modern) the device uses and which unit is master.** Do not assume: a modern-VPN device has the Display as master; a legacy-VPN Core + DisplayX device ran the legacy client on the Core with `mqtt_broker localhost`. See the [legacy/modern VPN helper guide](./references/legacy-and-modern-vpn.md).
 - **Follow the guide; do not invent fixes.** If a step fails, change one thing, test, and stop to decide with the operator.
 - **Read the role scripts** (`bash_scripts/roles/<role>` on the Display) before choosing values; every component needs `hwtype` and `role`.
 - **Say "verified" only for what a command or log showed.** Confirm which host you are on, and wait out the Core's boot (about 5 minutes) before judging.

@@ -96,12 +96,13 @@ On the server, `ss -tn | grep <device-tunnel-ip>` often shows **nothing**: the C
 
 - Compare the device profile with the server: `awk '/<ca>/,/<\/ca>/' <profile>.ovpn | sed '1d;$d' | openssl x509 -noout -fingerprint -sha256` against `server/ca.crt`. A correct profile plus TLS failure usually means the **clock**, not the certificate.
 - The server's default `net30` topology combined with CCD `ifconfig-push <ip> <netmask>` (subnet style) gives the client `peer 255.255.255.0` and a warning. It works by accident; fix it as a planned change (`topology subnet`), never during an incident.
-- OpenVPN script QA lessons (5.3 builds):
-  - `remove-device` doesn't revoke or `crl-verify`, and leaves `pki/inline/<DEV>.inline` with the private key, so copied profiles still connect;
-  - a `create-device` re-run for an existing name rewrites its CCD IP before failing;
-  - `create-all-devices` ignores existing CCD IPs;
+- OpenVPN script QA lessons (5.3 dev builds, then re-tested; behaviour differs per build, so re-test on the installed one):
+  - on one build `remove-device` did not revoke or use `crl-verify`, so copied profiles kept connecting; with a real client, `remove-device`, `remove-service` and `remove` cut access on another build, while `remove-all-devices` did not;
+  - a `create-device`/`create-certificate` re-run for an existing name printed "already exists" and exit 1 but had already rewritten its CCD IP;
+  - `create-all-devices`/`create-all-certificates` ignores existing CCD IPs and can create duplicate IPs (two devices on one IP both connect; only one gets traffic);
   - `.ovpn` profiles are written world-readable;
   - under the caller's `umask 077`, `create` makes a VPN directory the service can't enter.
+- Details of the legacy VPN, the helper's two command sets and the tests done are in [legacy-and-modern-vpn.md](./legacy-and-modern-vpn.md).
 - Never test destructive VPN commands on the working VPN. Use a disposable service, port and subnet, take checksummed baselines of the protected VPN, and connect a real OpenVPN client from the server with `--dev null --ifconfig-noexec --route-noexec` to prove a profile.
 
 ## 8. HMCMD review rules

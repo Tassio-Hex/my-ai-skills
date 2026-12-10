@@ -6,8 +6,10 @@ Primary source: the Confluence guide "OP Pro 4.0 Installation on Ubuntu 24.04" (
 
 ## 1. Roles of the two units
 
-- In a standard Core + Display equipment the **Display is the master and the Core is a slave**. Do not design a device with the Core as master unless the operator explicitly asks for a single-Core device.
-- The Display (MASEP 64-bit) runs the **modern OpenVPN client** and holds the tunnel. The Core reaches the server **through the Display** (route to the tunnel network via the Display). The legacy Core's OpenVPN 2.1 cannot talk to a modern server VPN.
+- **Ask the operator which VPN the device uses and which unit is master; do not assume either.** Two designs were used:
+  - **Modern VPN design:** the Display is master and the Core a slave. The Display (MASEP 64-bit) runs the modern OpenVPN client and holds the tunnel; the Core reaches the server through the Display.
+  - **Legacy VPN design (legacy 32-bit Core + DisplayX, see [legacy-and-modern-vpn.md](./legacy-and-modern-vpn.md)):** the Core runs the legacy client itself, `mqtt_broker localhost`, no `vpn_client` component, and the Display does not run the modern client. This was the operator's requirement for that device and it worked.
+- Whether a legacy Core's OpenVPN 2.1 can talk to the modern server was not tested here; do not state it either way.
 - Names resolve per host: on the Core, `master` is the Display; on the Display, `oppro_backend` is the Core's GVOS. Always confirm with `hostname` and `ip a` which machine you are on before drawing conclusions, especially behind a ProxyCommand jump (the name resolves on the jump host).
 
 ## 2. Where each hmcmd value comes from
@@ -64,13 +66,13 @@ Validate before installing: JSON parses; each component has `hwtype` and `role`;
    5. UI: shell app loads, a worker logs in, an activity change works.
 4. If it fails, change **one** thing and re-test; do not stack theories.
 
-## 6. Open problem (unresolved at time of writing)
+## 6. Open problem (modern-VPN design only; unresolved at time of writing)
 
-The Core's source address is not reachable from the server through the tunnel. In the standard roles, nothing creates `tun0` NAT on the Display except `external_router` (which rebuilds the bridge). A non-persistent `iptables -t nat -A POSTROUTING -o tun0 -j MASQUERADE` on the Display made replication work but is lost on every Display reboot. Do not present it as the standard solution; get operator approval, record it as temporary, and look for the supported mechanism in the guide or with the platform owners.
+This applies to the Display-as-master design with the modern VPN. The legacy design in section 1 did not hit it. The Core's source address is not reachable from the server through the tunnel. In the standard roles, nothing creates `tun0` NAT on the Display except `external_router` (which rebuilds the bridge). A non-persistent `iptables -t nat -A POSTROUTING -o tun0 -j MASQUERADE` on the Display made replication work but is lost on every Display reboot. Do not present it as the standard solution; get operator approval, record it as temporary, and look for the supported mechanism in the guide or with the platform owners.
 
 ## 7. Mistakes not to repeat
 
-1. **Assuming which unit is master.** A device was built with the Core as master (`mqtt_broker localhost`) when the standard has the Display as master. Always check the topology the operator wants.
+1. **Assuming which unit is master or which VPN a device uses.** A device was first built for the modern VPN with the Display as master, but the operator wanted it on the legacy VPN (Core with `mqtt_broker localhost`). Always ask for the intended VPN and topology first.
 2. **Copying values from a reference hmcmd** instead of deriving them from this site's server/network/VPN.
 3. **Inventing fixes not in the guide** (editing server `trusted` configuration rows, adding a Mosquitto websocket listener on the server, overriding `oppro_backend` in `hosts`). Each failed to help and had to be reverted. Change only what the guide or the role scripts require.
 4. **Wrong gateways** chosen without reading the role scripts and the live routes.
