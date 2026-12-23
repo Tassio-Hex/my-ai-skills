@@ -6,7 +6,7 @@ Personal agent skills for day-to-day OP Pro / Jigsaw work, packaged as an [Agent
 
 | Skill | Use it when | Main files |
 | --- | --- | --- |
-| [`oppro-server-ops`](skills/oppro-server-ops/SKILL.md) | Working on **real OP Pro / Jigsaw servers and field equipment**: fresh install, restored or cloned VM, network/IP move, VPN, JAMS/GVOS/PostgreSQL faults, MASEP 2.26 / 3.x / 4.x device connectivity. | `SKILL.md`, [`references/field-lessons.md`](skills/oppro-server-ops/references/field-lessons.md) (commands, logs and symptom → cause patterns from real incidents) |
+| [`oppro-server-ops`](skills/oppro-server-ops/SKILL.md) | Working on **real OP Pro / Jigsaw servers and field equipment**: fresh install, restored or cloned VM, network/IP move, VPN, JAMS/GVOS/PostgreSQL faults, MASEP 2.26 / 3.x / 4.x device connectivity. | `SKILL.md`, [`references/field-lessons.md`](skills/oppro-server-ops/references/field-lessons.md) (commands, logs and symptom → cause patterns from real incidents), [`references/masep4-core-display-update-install-ota.md`](skills/oppro-server-ops/references/masep4-core-display-update-install-ota.md) (server artifact update, USB install, panel checks, OTA) |
 | [`oppro-distro`](skills/oppro-distro/SKILL.md) | Working on **OpPro Distro**, the Docker-based OP Pro stack that runs on your own machine: `src/run init/up/down/cleanup/info`, `launcher.env` / `distro.env`, Emoo/MASEP virtual targets, WSL2 / VirtualBox / Ubuntu host preparation. | `SKILL.md` |
 
 **Which one?** A real server or device → `oppro-server-ops`. The local Docker stack → `oppro-distro`. A fault inside OP Pro, GVOS, JAMS or MASEP *running in the Distro* → use both together.

@@ -123,6 +123,15 @@ If target IP allocation, topology, supported device configuration or service-add
 - **Read the role scripts** (`bash_scripts/roles/<role>` on the Display) before choosing values; every component needs `hwtype` and `role`.
 - **Say "verified" only for what a command or log showed.** Confirm which host you are on, and wait out the Core's boot (about 5 minutes) before judging.
 
+### MASEP 4 Core + Display with an OP Pro 5.3 server: update, USB install, panel, OTA
+
+[Update/install/OTA guide](./references/masep4-core-display-update-install-ota.md) records how a server was updated with new JAMS and GVOS artifacts, how a Core + Display was installed from a stick, why the panel can say "JAMS not accessible" or show the wrong time, and how OTA release folders are laid out and consumed. Rules that always apply:
+
+- **`JAMSRouter update` and `gv_admin load` are not harmless.** The first rsyncs with `--delete`; the second drops all views and functions. Back up, dry-run or rehearse on a scratch copy, and get approval.
+- **JAMS and GVOS are Core apps.** Keep one copy of each file across all `apps-*` folders on the stick, and delete the generated `site-*.sqfs` before each retry.
+- **Panel symptoms have server-side causes:** `sqlhost` on the Display must resolve to the Core; the panel clock comes from `rotations.timezone` on the server.
+- **OTA:** the folder name is the Software Version, the arch folder is what the device requests, and the Display installer installs only `app-*` files.
+
 ### Field-proven checks (read before debugging)
 
 [Field lessons](./references/field-lessons.md) contains concrete commands, log locations, symptom→cause patterns and anti-patterns from real server/Core incidents. Treat them as checks, not site facts. The most important rules:

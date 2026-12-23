@@ -120,6 +120,8 @@ On the server, `ss -tn | grep <device-tunnel-ip>` often shows **nothing**: the C
 - Staging with `umask 077` and `rsync -a` propagates `0700/0600` into `/opt/Jigsaw`. Extract with the archive's permissions (`tar -p`).
 - `Versions/JAMS` must keep its `rsync://…/releases` line. `JAMS.log` is a symlink rotated on every start. Verify running builds with the JAMS prompt `bundles` (port 1110).
 
+- The `JAMSRouter update` exclusions, version-label parsing, GVOS `.deb` side effects (chrony replacing ntpsec, `needrestart` restarting JAMSCluster) and `gv_admin load` behaviour are in [masep4-core-display-update-install-ota.md](./masep4-core-display-update-install-ota.md).
+
 ## 10. Access and safety practicalities
 
 - SSH password prompts via askpass may not reach the operator. Use a dedicated key (`ssh-keygen -f ~/.ssh/id_ed25519_<core>`) that the operator adds to the device; never retry passwords blindly (risk of lockout).
